@@ -1,4 +1,4 @@
-# BookScanner
+# Bscank
 
 A minimal, mobile-first web app to scan book ISBN barcodes (live camera, photo upload, or manual entry), fetch book metadata from Google Books & Open Library, and generate a 3-bullet AI quick summary—stored locally in your browser.
 

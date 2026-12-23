@@ -193,3 +193,70 @@ export async function lookupBookByIsbn(
 
   return { book: merged };
 }
+
+function buildFallbackId(title: string, author?: string): string {
+  const slug = `${title}-${author ?? ""}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 12);
+  return `COVER-${slug || Date.now()}`;
+}
+
+/**
+ * Look up book metadata by title/author (used after AI front-cover identification
+ * for older editions without a barcode).
+ */
+export async function lookupBookByQuery(
+  title: string,
+  author?: string
+): Promise<BookMetadata | null> {
+  const apiKey = process.env.GOOGLE_BOOKS_API_KEY?.trim();
+  const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : "";
+  const queryParts = [`intitle:${title.trim()}`];
+  if (author?.trim()) queryParts.push(`inauthor:${author.trim()}`);
+  const q = queryParts.join("+");
+
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(
+        q
+      )}&maxResults=3${keyParam}`,
+      { next: { revalidate: 3600 } }
+    );
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as GoogleBooksResponse;
+    const info = data.items?.[0]?.volumeInfo;
+    if (!info || !info.title) return null;
+
+    const ids = info.industryIdentifiers ?? [];
+    const rawIsbn13 = ids.find((i) => i.type === "ISBN_13")?.identifier;
+    const rawIsbn10 = ids.find((i) => i.type === "ISBN_10")?.identifier;
+    const normalized = rawIsbn13
+      ? normalizeIsbn(rawIsbn13)
+      : rawIsbn10
+        ? normalizeIsbn(rawIsbn10)
+        : null;
+
+    return {
+      isbn13: normalized?.isbn13 ?? buildFallbackId(info.title, info.authors?.[0]),
+      isbn10: normalized?.isbn10,
+      title: info.title,
+      subtitle: info.subtitle,
+      authors: info.authors ?? (author ? [author] : []),
+      categories: info.categories ?? [],
+      publisher: info.publisher,
+      publishedDate: info.publishedDate,
+      pageCount: info.pageCount,
+      rating: info.averageRating,
+      ratingsCount: info.ratingsCount,
+      description: info.description,
+      coverUrl: toHttpsUrl(
+        info.imageLinks?.thumbnail ?? info.imageLinks?.smallThumbnail
+      ),
+      source: "google",
+    };
+  } catch {
+    return null;
+  }
+}
