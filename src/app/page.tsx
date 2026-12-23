@@ -214,11 +214,7 @@ export default function HomePage() {
         libraryCount={isClient ? books.length : 0}
       />
 
-      <main
-        className={`mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-6 sm:px-6 ${
-          activeTab === "scan" ? "justify-center sm:py-10" : ""
-        }`}
-      >
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 py-6 sm:px-6 sm:py-10">
         {activeTab === "scan" ? (
           <ScannerView
             onIsbnDetected={(isbn) => void handleIsbnDetected(isbn)}
@@ -229,6 +225,7 @@ export default function HomePage() {
           <LibraryView
             books={books}
             onSelectBook={handleSelectSavedBook}
+            onLookupIsbn={(isbn) => void handleIsbnDetected(isbn)}
             onExportCsv={handleExportCsv}
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}

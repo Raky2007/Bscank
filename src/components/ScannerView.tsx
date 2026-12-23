@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Camera, CameraOff, ImagePlus, Loader2 } from "@/components/Icons";
+import { RecommendationsShelf } from "@/components/RecommendationsShelf";
 import { normalizeIsbn } from "@/lib/isbn";
 
 interface ScannerViewProps {
@@ -207,7 +208,7 @@ export function ScannerView({
       {/* Viewfinder Card */}
       <section
         aria-label="Barcode viewfinder"
-        className="relative flex aspect-[4/3] max-h-[420px] w-full flex-col items-center justify-center overflow-hidden rounded-modal border border-outline bg-surface-elevated p-6 text-center shadow-[0_20px_50px_-12px_rgba(20,20,20,0.08)] sm:aspect-[16/10] sm:p-8"
+        className="relative flex aspect-[4/4.2] max-h-[420px] w-full flex-col items-center justify-center overflow-hidden rounded-modal border border-outline bg-surface-elevated p-6 text-center shadow-[0_20px_50px_-12px_rgba(20,20,20,0.08)] sm:aspect-[16/10] sm:p-8"
       >
         {/* Live scanner mounts inside this layer */}
         <div id="bookscanner-reader" className="absolute inset-0 h-full w-full" />
@@ -286,7 +287,7 @@ export function ScannerView({
       </section>
 
       {/* Responsive Controls Row */}
-      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
         <input
           ref={fileInputRef}
           type="file"
@@ -377,6 +378,16 @@ export function ScannerView({
           {activeError}
         </div>
       )}
+
+      {/* Popular Recommendations Shelf */}
+      <RecommendationsShelf
+        onLookupIsbn={(isbn) => {
+          setManualIsbn(isbn);
+          setLocalError(null);
+          onIsbnDetected(isbn);
+        }}
+        disabled={isLoading}
+      />
     </div>
   );
 }
