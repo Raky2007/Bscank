@@ -43,7 +43,7 @@ export function TopBar({
         >
           <span className="inline-block h-2.5 w-2.5 rounded-full bg-terracotta" />
           <span className="font-serif text-[20px] font-semibold tracking-tight text-ink">
-            Bscank
+            BscanK
           </span>
           <span className="hidden rounded-full border border-outline bg-surface-subtle px-2.5 py-0.5 text-[11px] font-medium text-ink-muted sm:inline-flex">
             Web Edition

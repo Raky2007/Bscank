@@ -7,7 +7,6 @@ import {
   Check,
   ExternalLink,
   Pencil,
-  RotateCcw,
   Share2,
   Sparkles,
   Star,
@@ -56,10 +55,10 @@ export function ResultSheet({
   onShare,
   onScanAnother,
   onDelete,
-  closeLabel = "Scan Another",
 }: ResultSheetProps) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [draftTitle, setDraftTitle] = useState(book?.title ?? "");
   const [draftAuthors, setDraftAuthors] = useState(
     book?.authors.join(", ") ?? ""
@@ -119,45 +118,73 @@ export function ResultSheet({
   };
 
   const buyLinks = book ? getTrustedBuyLinks(book.isbn13, buyRegion) : [];
-  const primaryBuy = buyLinks.find((l) => l.isPrimary) ?? buyLinks[0];
 
   const handleShareClick = async () => {
     if (!book) return;
+    const shareUrl = `${window.location.origin}/?isbn=${book.isbn13}`;
     const authorLine =
       book.authors.length > 0 ? ` by ${book.authors.join(", ")}` : "";
-    const bullets = summary
-      ? `\n\n• About: ${summary.about}\n• Best for: ${summary.bestFor}\n• Takeaway: ${summary.takeaway}`
-      : "";
-    const buyLine = primaryBuy ? `\n\nBuy: ${primaryBuy.url}` : "";
-    const shareText = `${book.title}${authorLine} (ISBN ${book.isbn13})${bullets}${buyLine}`;
+    const summaryLine = summary ? `\n\n${summary.about}` : "";
+    const shareText = `${book.title}${authorLine}${summaryLine}\n\n${shareUrl}`;
 
-    try {
-      if (typeof navigator !== "undefined" && "share" in navigator) {
+    if (typeof navigator !== "undefined" && "share" in navigator) {
+      try {
         await navigator.share({
           title: book.title,
-          text: shareText,
+          text: `${book.title}${authorLine}`,
+          url: shareUrl,
         });
         return;
+      } catch {
+        // Fall back to clipboard copy if dismissed
       }
-    } catch {
-      // Fall back to clipboard if share sheet is dismissed or unsupported
     }
 
     try {
       await navigator.clipboard.writeText(shareText);
-      onShare("Summary copied to clipboard");
+      setCopied(true);
+      onShare("Link copied to clipboard");
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      onShare("Could not copy summary");
+      onShare("Could not copy link");
     }
   };
 
   const year = extractYear(book?.publishedDate);
   const estHours = estimateReadingHours(book?.pageCount);
   const categoryLabel = book?.categories?.[0]?.split("/")[0]?.trim();
+  const isOwned = isSaved && savedStatus === "owned";
+
+  const pillRow = book ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="rounded-full bg-surface-subtle px-3 py-1 text-[13px] font-medium tabular-nums text-ink-muted">
+        ISBN {book.isbn13}
+      </span>
+      {isSaved && (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-terracotta-tint px-3 py-1 text-[13px] font-medium text-ink">
+          {isOwned ? (
+            <Check className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+          ) : (
+            <Bookmark className="h-3.5 w-3.5 text-terracotta" aria-hidden="true" />
+          )}
+          <span>{isOwned ? "Owned" : "In Wishlist"}</span>
+        </span>
+      )}
+      {!isLoadingSummary &&
+        summary?.tags?.map((tag) => (
+          <span
+            key={tag}
+            className="rounded-full border border-outline px-3 py-1 text-[13px] font-medium text-ink-muted"
+          >
+            {tag}
+          </span>
+        ))}
+    </div>
+  ) : null;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-ink/20 pt-12 backdrop-blur-md sm:items-center sm:p-6"
+      className="anim-backdrop fixed inset-0 z-40 flex items-end justify-center bg-surface-subtle/80 pt-10 backdrop-blur-md sm:items-center sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="book-result-title"
@@ -165,122 +192,144 @@ export function ResultSheet({
         if (e.target === e.currentTarget) onScanAnother();
       }}
     >
-      <section className="flex max-h-full w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-t-modal border border-outline bg-surface-elevated px-5 pt-3 pb-6 shadow-[0_-16px_48px_-12px_rgba(20,20,20,0.18)] sm:max-h-[90vh] sm:rounded-modal sm:p-6 sm:shadow-[0_24px_60px_-12px_rgba(20,20,20,0.16)]">
+      <section className="anim-result-panel relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col gap-5 overflow-y-auto rounded-t-modal border border-outline bg-surface-elevated px-5 pt-3 pb-6 shadow-[0_28px_70px_-16px_rgba(20,20,20,0.14)] sm:gap-6 sm:rounded-modal sm:p-8">
         {/* Mobile Drag Handle */}
-        <div
-          className="mx-auto h-1 w-10 shrink-0 rounded-full bg-outline sm:hidden"
-          aria-hidden="true"
-        />
+        <div className="flex justify-center pb-1 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-outline" />
+        </div>
 
         {isLoadingBook ? (
-          <div className="animate-pulse space-y-4">
-            <div className="flex gap-4">
-              <div className="h-[118px] w-20 shrink-0 rounded-2xl bg-surface-subtle" />
+          <div className="space-y-4">
+            <div className="flex gap-4 sm:gap-5">
+              <div className="anim-shimmer aspect-[2/3] w-20 shrink-0 rounded-2xl sm:w-24 sm:rounded-cover" />
               <div className="flex-1 space-y-2.5 pt-1">
-                <div className="h-6 w-3/4 rounded-full bg-surface-subtle" />
-                <div className="h-4 w-1/2 rounded-full bg-surface-subtle" />
-                <div className="h-3.5 w-2/3 rounded-full bg-surface-subtle" />
+                <div className="anim-shimmer h-6 w-3/4 rounded-full" />
+                <div className="anim-shimmer h-4 w-1/2 rounded-full" />
+                <div className="anim-shimmer h-3.5 w-2/3 rounded-full" />
               </div>
             </div>
-            <div className="flex gap-2">
-              <div className="h-7 w-20 rounded-full bg-surface-subtle" />
-              <div className="h-7 w-24 rounded-full bg-surface-subtle" />
-              <div className="h-7 w-20 rounded-full bg-surface-subtle" />
-            </div>
             <div className="space-y-2.5 rounded-card border border-outline bg-surface p-4 sm:p-5">
-              <div className="h-3.5 w-28 rounded-full bg-surface-subtle" />
-              <div className="h-4 w-full rounded-full bg-surface-subtle" />
-              <div className="h-4 w-5/6 rounded-full bg-surface-subtle" />
-              <div className="h-4 w-4/5 rounded-full bg-surface-subtle" />
+              <div className="anim-shimmer h-3.5 w-28 rounded-full" />
+              <div className="anim-shimmer h-3.5 w-11/12 rounded-full" />
+              <div className="anim-shimmer h-3.5 w-full rounded-full" />
+              <div className="anim-shimmer h-3.5 w-3/4 rounded-full" />
             </div>
           </div>
         ) : book ? (
           <>
-            {/* 1. Header Row */}
-            <header className="flex items-start gap-4">
-              <div className="h-[118px] w-20 shrink-0 overflow-hidden rounded-2xl bg-surface-subtle shadow-[0_12px_28px_-6px_rgba(20,20,20,0.22)]">
+            {/* Header */}
+            <header className="flex items-start gap-4 sm:gap-5">
+              <div className="w-20 shrink-0 overflow-hidden rounded-2xl bg-surface-subtle shadow-[0_12px_28px_-8px_rgba(20,20,20,0.18)] transition-transform duration-200 sm:w-24 sm:rounded-cover sm:hover:scale-[1.02] sm:hover:-rotate-1">
                 {book.coverUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={book.coverUrl}
                     alt={`${book.title} cover`}
-                    className="h-full w-full object-cover"
+                    className="aspect-[2/3] w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-ink-muted/40">
+                  <div className="flex aspect-[2/3] w-full items-center justify-center text-ink-muted/40">
                     <BookOpen className="h-6 w-6" aria-hidden="true" />
                   </div>
                 )}
               </div>
 
-              <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex items-start justify-between gap-2">
-                  <h1
-                    id="book-result-title"
-                    className="font-serif text-[24px] leading-[30px] font-semibold tracking-[-0.3px] text-balance text-ink sm:text-[28px] sm:leading-[32px]"
-                  >
-                    {book.title}
-                  </h1>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {onDelete && isSaved && (
-                      <>
-                        {confirmDelete ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setConfirmDelete(false);
-                              onDelete();
-                            }}
-                            className="inline-flex h-9 items-center rounded-full border border-terracotta-deep bg-terracotta-tint px-3 text-[11px] font-semibold text-terracotta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep"
-                          >
-                            Confirm
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDelete(true)}
-                            aria-label="Delete book from library"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-outline bg-surface-elevated text-ink-muted transition-colors hover:border-terracotta/40 hover:text-terracotta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        )}
-                      </>
+                  <div className="min-w-0">
+                    {categoryLabel && (
+                      <span className="mb-0.5 inline-block text-[12px] font-semibold tracking-wider text-terracotta-deep uppercase">
+                        {categoryLabel}
+                      </span>
                     )}
+                    <h1
+                      id="book-result-title"
+                      className="font-serif text-[26px] leading-[32px] font-semibold tracking-[-0.3px] text-balance text-ink sm:text-[28px] sm:leading-[34px]"
+                    >
+                      {book.title}
+                    </h1>
+                    <p className="text-[13px] text-ink-muted sm:text-[15px]">
+                      {book.authors.length > 0
+                        ? book.authors.join(", ")
+                        : "Unknown author"}
+                    </p>
+                  </div>
+
+                  {/* Utility Icon Actions: Edit, Delete, Share, Close */}
+                  <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onClick={() => (editing ? setEditing(false) : startEditing())}
                       aria-label={editing ? "Cancel editing" : "Edit book details"}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-outline bg-surface-elevated text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep"
+                      className="pressable inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface-subtle text-ink-muted hover:bg-outline/60 hover:text-ink sm:h-10 sm:w-10"
                     >
-                      {editing ? (
-                        <X className="h-4 w-4" aria-hidden="true" />
+                      <Pencil className="h-4 w-4 sm:h-[17px] sm:w-[17px]" aria-hidden="true" />
+                    </button>
+
+                    {onDelete && isSaved && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!confirmDelete) {
+                            setConfirmDelete(true);
+                            return;
+                          }
+                          setConfirmDelete(false);
+                          onDelete();
+                        }}
+                        aria-label={
+                          confirmDelete ? "Confirm delete book" : "Delete book"
+                        }
+                        title={confirmDelete ? "Click again to delete" : "Delete"}
+                        className={`pressable inline-flex h-8 w-8 items-center justify-center rounded-full sm:h-10 sm:w-10 ${
+                          confirmDelete
+                            ? "bg-terracotta-deep text-white"
+                            : "bg-surface-subtle text-ink-muted hover:bg-outline/60 hover:text-ink"
+                        }`}
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleShareClick()}
+                      aria-label="Share book link"
+                      className="pressable inline-flex h-8 w-8 items-center justify-center rounded-full bg-terracotta-tint text-terracotta-deep hover:opacity-90 sm:h-10 sm:w-10"
+                    >
+                      {copied ? (
+                        <Check className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
                       ) : (
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                        <Share2 className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onScanAnother}
+                      aria-label="Close modal"
+                      className="pressable inline-flex h-8 w-8 items-center justify-center rounded-full bg-surface-subtle text-ink-muted hover:bg-outline/60 hover:text-ink sm:h-10 sm:w-10"
+                    >
+                      <X className="h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
 
-                <p className="mt-0.5 text-[13px] text-ink-muted">
-                  {book.authors.length > 0
-                    ? book.authors.join(", ")
-                    : "Unknown author"}
-                </p>
-
-                <p className="mt-1.5 flex flex-wrap items-center gap-1 text-[13px] tabular-nums text-ink-muted">
+                {/* Metadata Line */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-1 text-[13px] tabular-nums text-ink-muted">
                   <span>
                     {[
-                      book.publisher,
-                      year,
-                      book.pageCount ? `${book.pageCount}p` : null,
+                      book.publisher && year
+                        ? `${book.publisher} · ${year}`
+                        : book.publisher || year,
+                      book.pageCount ? `${book.pageCount} pages` : null,
                       estHours ? `~${estHours}h read` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
                   {book.rating && (
-                    <span className="inline-flex items-center gap-0.5 font-medium text-ink">
+                    <span className="inline-flex items-center gap-1 font-medium text-ink">
                       ·{" "}
                       <Star
                         className="h-3.5 w-3.5 fill-terracotta text-terracotta"
@@ -289,26 +338,15 @@ export function ResultSheet({
                       {book.rating.toFixed(1)}
                     </span>
                   )}
-                </p>
-
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-full bg-surface-subtle px-3 py-1 text-[12px] font-semibold tabular-nums text-ink-muted">
-                    ISBN {book.isbn13}
-                  </span>
-                  {categoryLabel && (
-                    <span className="inline-flex items-center rounded-full border border-outline bg-surface-elevated px-3 py-1 text-[12px] font-semibold text-terracotta-deep">
-                      {categoryLabel}
-                    </span>
-                  )}
-                  {isSaved && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-terracotta-tint px-2.5 py-1 text-[12px] font-semibold text-terracotta-deep">
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      {savedStatus === "owned" ? "Owned" : "Wishlist"}
-                    </span>
-                  )}
                 </div>
+
+                {/* Desktop Pill Row */}
+                <div className="hidden pt-2 sm:block">{pillRow}</div>
               </div>
             </header>
+
+            {/* Mobile Pill Row */}
+            <div className="sm:hidden">{pillRow}</div>
 
             {/* Inline Edit Form (META-04) */}
             {editing && (
@@ -362,86 +400,78 @@ export function ResultSheet({
               </div>
             )}
 
-            {/* 2. Vibe Tags Row */}
-            {!isLoadingSummary && summary?.tags && summary.tags.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                {summary.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center rounded-full border border-outline bg-surface px-3.5 py-1 text-[13px] font-medium text-ink-muted"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* 3. Quick Summary Card */}
-            <article className="rounded-card border border-outline bg-surface p-4 sm:p-5">
-              <header className="mb-3 flex items-center justify-between">
+            {/* Quick Summary Card */}
+            <section
+              aria-label="Quick Summary"
+              className="anim-fade-up-1 flex flex-col gap-3 rounded-card border border-outline bg-surface p-4 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Sparkles
-                    className="h-4 w-4 text-terracotta"
-                    aria-hidden="true"
-                  />
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-terracotta-tint text-terracotta sm:h-7 sm:w-7">
+                    <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                  </span>
                   <h2 className="text-[12px] font-semibold tracking-wider text-ink uppercase">
                     Quick Summary
                   </h2>
                 </div>
                 {summary && (
-                  <span className="text-[13px] text-ink-muted">
+                  <span className="rounded-full border border-outline bg-surface-elevated px-2.5 py-0.5 text-[12px] font-semibold text-ink-muted">
                     {summary.source === "gemini" ? "Gemini AI" : "Quick Digest"}
                   </span>
                 )}
-              </header>
+              </div>
 
               {isLoadingSummary ? (
-                <div className="animate-pulse space-y-2.5">
-                  <div className="h-3.5 w-full rounded-full bg-surface-subtle" />
-                  <div className="h-3.5 w-5/6 rounded-full bg-surface-subtle" />
-                  <div className="h-3.5 w-4/5 rounded-full bg-surface-subtle" />
+                <div className="space-y-2.5">
+                  <div className="anim-shimmer h-3.5 w-11/12 rounded-full" />
+                  <div className="anim-shimmer h-3.5 w-full rounded-full" />
+                  <div className="anim-shimmer h-3.5 w-3/4 rounded-full" />
                 </div>
               ) : summary ? (
-                <ul className="space-y-2 text-[13px] leading-relaxed text-ink-muted">
-                  <li>
-                    <strong className="font-semibold text-ink">About:</strong>{" "}
-                    {summary.about}
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-ink">
-                      Best for:
-                    </strong>{" "}
-                    {summary.bestFor}
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-ink">
-                      Takeaway:
-                    </strong>{" "}
-                    {summary.takeaway}
-                  </li>
-                </ul>
+                <dl className="flex flex-col gap-2 text-[13px] leading-[19px] text-ink-muted">
+                  <div>
+                    <dt className="inline font-semibold text-ink">About: </dt>
+                    <dd className="inline">{summary.about}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline font-semibold text-ink">Best for: </dt>
+                    <dd className="inline">{summary.bestFor}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline font-semibold text-ink">Takeaway: </dt>
+                    <dd className="inline">{summary.takeaway}</dd>
+                  </div>
+                </dl>
               ) : (
                 <p className="text-xs text-ink-muted">
                   Summary unavailable for this title.
                 </p>
               )}
-            </article>
+            </section>
 
-            {/* 4. Where to Buy Card */}
-            <article className="rounded-card border border-outline bg-surface p-4 sm:p-5">
-              <header className="mb-3 flex items-center justify-between">
+            {/* Where to Buy Card */}
+            <section
+              aria-label="Where to Buy"
+              className="anim-fade-up-2 flex flex-col gap-3.5 rounded-card border border-outline bg-surface p-4 sm:p-5"
+            >
+              <div className="flex items-center justify-between gap-3">
                 <h2 className="text-[12px] font-semibold tracking-wider text-ink uppercase">
                   Where to Buy
                 </h2>
-                <div className="inline-flex items-center rounded-full border border-outline bg-surface-subtle p-0.5">
+                <div
+                  role="group"
+                  aria-label="Store region"
+                  className="inline-flex items-center rounded-full border border-outline bg-surface-subtle p-1"
+                >
                   {(["IN", "GLOBAL"] as const).map((r) => (
                     <button
                       key={r}
                       type="button"
+                      aria-pressed={buyRegion === r}
                       onClick={() => onBuyRegionChange(r)}
-                      className={`rounded-full px-3 py-1 text-[12px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep ${
+                      className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors sm:px-3.5 sm:text-[13px] ${
                         buyRegion === r
-                          ? "bg-surface-elevated text-ink shadow-[0_2px_6px_-2px_rgba(20,20,20,0.08)]"
+                          ? "bg-surface-elevated text-ink shadow-xs"
                           : "text-ink-muted hover:text-ink"
                       }`}
                     >
@@ -449,7 +479,7 @@ export function ResultSheet({
                     </button>
                   ))}
                 </div>
-              </header>
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {buyLinks.map((link) => (
@@ -458,87 +488,57 @@ export function ResultSheet({
                     href={link.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep ${
+                    className={`pressable inline-flex h-10 items-center gap-1.5 rounded-full font-medium ${
                       link.isPrimary
-                        ? "bg-terracotta-deep text-white shadow-[0_6px_16px_-4px_rgba(192,72,37,0.28)] hover:opacity-95"
-                        : "border border-outline bg-surface-elevated text-ink hover:bg-surface-subtle"
+                        ? "bg-terracotta-deep px-4 text-[13px] text-white shadow-[0_6px_16px_-4px_rgba(192,72,37,0.28)] hover:brightness-110 sm:px-5 sm:text-[14px]"
+                        : "border border-outline bg-surface-elevated px-3.5 text-[13px] text-ink hover:bg-surface-subtle sm:px-4"
                     }`}
                   >
                     <span>
                       {link.isPrimary ? `Buy on ${link.name}` : link.name}
                     </span>
-                    <ExternalLink
-                      className="h-3.5 w-3.5 opacity-80"
-                      aria-hidden="true"
-                    />
+                    <ExternalLink className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
                   </a>
                 ))}
               </div>
-            </article>
+            </section>
 
-            {/* 5. Action Footer (2x2 Balanced Grid) */}
-            <footer className="grid grid-cols-2 gap-3">
+            {/* Clean 2-Button Status Footer */}
+            <footer className="grid grid-cols-2 gap-2.5 pt-1 sm:gap-3">
               <button
                 type="button"
                 onClick={() => handleSaveStatus("wishlist")}
-                className={`inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep sm:px-5 sm:text-[14px] ${
-                  isSaved && savedStatus === "wishlist"
-                    ? "border-terracotta-deep bg-terracotta-tint text-terracotta-deep"
-                    : "border-outline bg-surface-elevated text-ink hover:bg-surface-subtle"
+                className={`pressable inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-4 text-[13px] font-medium sm:text-[14px] ${
+                  isSaved && !isOwned
+                    ? "border border-terracotta/30 bg-terracotta-tint text-ink"
+                    : "border border-outline bg-surface-elevated text-ink hover:bg-surface-subtle"
                 }`}
               >
                 <Bookmark
                   className={`h-[17px] w-[17px] ${
-                    isSaved && savedStatus === "wishlist"
-                      ? "text-terracotta-deep"
-                      : "text-ink-muted"
+                    isSaved && !isOwned ? "text-terracotta" : "text-ink-muted"
                   }`}
                   aria-hidden="true"
                 />
                 <span>
-                  {isSaved && savedStatus === "wishlist"
-                    ? "In Wishlist"
-                    : "Save to Wishlist"}
+                  {isSaved && !isOwned ? "In Wishlist" : "Save to Wishlist"}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSaveStatus("owned")}
-                className={`inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full px-3 text-[13px] font-medium shadow-[0_8px_24px_-6px_rgba(20,20,20,0.16)] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep sm:px-5 sm:text-[14px] ${
-                  isSaved && savedStatus === "owned"
-                    ? "bg-terracotta-deep text-white"
-                    : "bg-ink text-white"
+                className={`pressable inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-4 text-[13px] font-medium sm:text-[14px] ${
+                  isOwned
+                    ? "border border-terracotta/30 bg-terracotta-tint text-ink"
+                    : "bg-ink text-white hover:opacity-90"
                 }`}
               >
-                <Check className="h-[17px] w-[17px]" aria-hidden="true" />
-                <span>
-                  {isSaved && savedStatus === "owned" ? "Owned" : "Mark Owned"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleShareClick()}
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-outline bg-surface-elevated px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep sm:px-5 sm:text-[14px]"
-              >
-                <Share2
-                  className="h-[17px] w-[17px] text-ink-muted"
+                <Check
+                  className={`h-[17px] w-[17px] ${isOwned ? "text-terracotta" : ""}`}
                   aria-hidden="true"
                 />
-                <span>Share Card</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onScanAnother}
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-outline bg-surface-elevated px-3 text-[13px] font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep sm:px-5 sm:text-[14px]"
-              >
-                <RotateCcw
-                  className="h-[17px] w-[17px] text-ink-muted"
-                  aria-hidden="true"
-                />
-                <span>{closeLabel}</span>
+                <span>{isOwned ? "Owned" : "Mark Owned"}</span>
               </button>
             </footer>
           </>

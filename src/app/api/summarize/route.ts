@@ -62,11 +62,8 @@ function buildFallbackSummary(body: SummarizeRequestBody): BookSummary {
 }
 
 function parseGeminiJson(text: string): Omit<BookSummary, "source"> | null {
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return null;
-
   try {
-    const parsed = JSON.parse(jsonMatch[0]) as {
+    const parsed = JSON.parse(text) as {
       tags?: unknown;
       about?: string;
       bestFor?: string;
@@ -75,7 +72,9 @@ function parseGeminiJson(text: string): Omit<BookSummary, "source"> | null {
     if (parsed.about && parsed.bestFor && parsed.takeaway) {
       const tags = Array.isArray(parsed.tags)
         ? parsed.tags
-            .filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+            .filter(
+              (t): t is string => typeof t === "string" && t.trim().length > 0
+            )
             .slice(0, 3)
             .map((t) => t.trim())
         : undefined;
@@ -116,18 +115,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ summary: buildFallbackSummary(body) });
   }
 
-  const prompt = `Analyze this book and return ONLY valid JSON with no markdown fences:
-{
-  "tags": ["Genre (1-2 words)", "Difficulty/Tone (1-2 words)", "Pacing (1-2 words)"],
-  "about": "One crisp sentence under 22 words explaining what the book is about.",
-  "bestFor": "One crisp sentence under 22 words describing who should read it.",
-  "takeaway": "One crisp sentence under 22 words stating the main insight or payoff."
-}
+  // Strip input to high-signal fields only (~500 chars max description)
+  const cleanBlurb = (body.description ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
 
-Book Title: ${body.title}
-Author: ${body.authors?.join(", ") || "Unknown"}
-Categories: ${body.categories?.join(", ") || "Unknown"}
-Description: ${body.description || "No description provided."}`;
+  const compactInput = [
+    `Title: ${body.title.trim()}`,
+    body.authors?.length ? `Author: ${body.authors.slice(0, 2).join(", ")}` : "",
+    body.pageCount ? `Pages: ${body.pageCount}` : "",
+    body.categories?.length
+      ? `Genre: ${body.categories.slice(0, 2).join(", ")}`
+      : "",
+    cleanBlurb ? `Blurb: ${cleanBlurb}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   try {
     const response = await fetch(
@@ -138,11 +143,33 @@ Description: ${body.description || "No description provided."}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [
+            {
+              parts: [
+                {
+                  text: `Summarize this book concisely (each sentence under 22 words).\n${compactInput}`,
+                },
+              ],
+            },
+          ],
           generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 512,
+            thinkingConfig: { thinkingLevel: "MINIMAL" },
             responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: {
+                tags: {
+                  type: "ARRAY",
+                  items: { type: "STRING" },
+                  description: "3 short tags: genre, tone, pacing",
+                },
+                about: { type: "STRING" },
+                bestFor: { type: "STRING" },
+                takeaway: { type: "STRING" },
+              },
+              required: ["tags", "about", "bestFor", "takeaway"],
+            },
+            maxOutputTokens: 180,
           },
         }),
       }
@@ -156,7 +183,12 @@ Description: ${body.description || "No description provided."}`;
       candidates?: Array<{
         content?: { parts?: Array<{ text?: string }> };
       }>;
+      usageMetadata?: unknown;
     };
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[summarize]", data.usageMetadata);
+    }
 
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
     const parsed = parseGeminiJson(rawText);

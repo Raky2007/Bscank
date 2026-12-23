@@ -19,7 +19,15 @@ import { RecommendationsShelf } from "@/components/RecommendationsShelf";
 import { ResultSheet } from "@/components/ResultSheet";
 import { LibraryView } from "@/components/LibraryView";
 import type { BuyRegion } from "@/lib/buyLinks";
+import { getFeaturedBook } from "@/data/featured";
 import { normalizeIsbn } from "@/lib/isbn";
+import {
+  hashImageDataUrl,
+  lookupCoverHash,
+  lookupTitleAuthor,
+  saveCoverHash,
+  saveTitleAuthor,
+} from "@/lib/tokenCache";
 import {
   exportBooksToCsv,
   findBookByIsbn,
@@ -73,7 +81,7 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2600);
+    const timer = setTimeout(() => setToast(null), 1800);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -121,6 +129,13 @@ export default function HomePage() {
       return;
     }
 
+    const featured = getFeaturedBook(isbn13);
+    if (featured) {
+      setCurrentBook(featured.book);
+      setCurrentSummary(featured.summary);
+      return;
+    }
+
     setIsLoadingBook(true);
     setCurrentBook(null);
     setCurrentSummary(null);
@@ -160,6 +175,28 @@ export default function HomePage() {
     setCurrentSummary(null);
 
     try {
+      const coverHash = await hashImageDataUrl(imageBase64);
+      if (coverHash) {
+        const cachedIsbn = lookupCoverHash(coverHash);
+        if (cachedIsbn) {
+          const cachedSaved = findBookByIsbn(books, cachedIsbn);
+          if (cachedSaved) {
+            setCurrentBook(cachedSaved);
+            setCurrentSummary(cachedSaved.summary ?? null);
+            setIsLoadingBook(false);
+            setToast("Loaded from local cache");
+            return;
+          }
+          const cachedFeatured = getFeaturedBook(cachedIsbn);
+          if (cachedFeatured) {
+            setCurrentBook(cachedFeatured.book);
+            setCurrentSummary(cachedFeatured.summary);
+            setIsLoadingBook(false);
+            return;
+          }
+        }
+      }
+
       const res = await fetch("/api/identify-cover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -179,12 +216,32 @@ export default function HomePage() {
         return;
       }
 
-      const existing = findBookByIsbn(books, data.book.isbn13);
+      if (coverHash) saveCoverHash(coverHash, data.book.isbn13);
+      saveTitleAuthor(data.book.title, data.book.authors[0], data.book.isbn13);
+
+      const existing =
+        findBookByIsbn(books, data.book.isbn13) ??
+        (() => {
+          const mappedIsbn = lookupTitleAuthor(
+            data.book.title,
+            data.book.authors[0]
+          );
+          return mappedIsbn ? findBookByIsbn(books, mappedIsbn) : undefined;
+        })();
+
       if (existing) {
         setCurrentBook(existing);
         setCurrentSummary(existing.summary ?? null);
         setIsLoadingBook(false);
         setToast("Already in your shelf");
+        return;
+      }
+
+      const featured = getFeaturedBook(data.book.isbn13);
+      if (featured) {
+        setCurrentBook(featured.book);
+        setCurrentSummary(featured.summary);
+        setIsLoadingBook(false);
         return;
       }
 
@@ -232,6 +289,11 @@ export default function HomePage() {
       status
     );
     updateBooks(next);
+    saveTitleAuthor(
+      updatedBook.title,
+      updatedBook.authors[0],
+      updatedBook.isbn13
+    );
     setCurrentBook(updatedBook);
     setToast(status === "owned" ? "Marked as Owned" : "Saved to Wishlist");
   };
@@ -308,7 +370,7 @@ export default function HomePage() {
       />
 
       {activeTab === "scan" ? (
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-16 px-5 pt-8 pb-28 sm:pt-12 md:pb-16 lg:gap-24 lg:px-8 lg:pt-14">
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-16 px-5 pt-8 pb-10 sm:pt-12 lg:gap-24 lg:px-8 lg:pt-14">
           {/* Section 1: Asymmetric Editorial Hero + Scanner Studio */}
           <section className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Left Editorial Column */}
@@ -353,8 +415,8 @@ export default function HomePage() {
                 />
                 <button
                   type="submit"
-                  disabled={isLoadingBook || !quickQuery.trim()}
-                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-terracotta-deep px-5 text-xs font-semibold text-white shadow-[0_6px_16px_-4px_rgba(192,72,37,0.28)] transition hover:opacity-95 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep disabled:opacity-45"
+                  disabled={isLoadingBook}
+                  className="pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-terracotta-deep px-5 text-xs font-semibold text-white shadow-[0_6px_16px_-4px_rgba(192,72,37,0.32)] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep disabled:opacity-60"
                 >
                   {isLoadingBook ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -556,7 +618,7 @@ export default function HomePage() {
           </section>
         </main>
       ) : (
-        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pt-6 pb-28 sm:pt-8 md:pb-16 lg:px-8">
+        <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 pt-6 pb-10 sm:pt-8 lg:px-8">
           <LibraryView
             books={books}
             onSelectBook={handleSelectSavedBook}
@@ -569,6 +631,115 @@ export default function HomePage() {
           />
         </main>
       )}
+
+      {/* Footer */}
+      <footer className="border-t border-outline bg-surface-subtle px-5 pt-10 pb-28 md:py-12 lg:px-8">
+        <div className="mx-auto max-w-6xl">
+          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-12">
+            {/* Brand Column */}
+            <div className="flex flex-col gap-3 lg:col-span-5">
+              <div className="flex items-center gap-2">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-terracotta" />
+                <span className="font-serif text-[20px] font-semibold tracking-tight text-ink">
+                  BscanK
+                </span>
+              </div>
+              <p className="max-w-xs text-[13px] leading-relaxed text-ink-muted">
+                Scan any book barcode or vintage front cover for instant
+                metadata, quick AI summaries, and trusted store links.
+              </p>
+            </div>
+
+            {/* Navigation Column */}
+            <div className="flex flex-col gap-2.5 text-[13px] lg:col-span-3">
+              <h3 className="text-[11px] font-semibold tracking-wider text-ink uppercase">
+                Explore
+              </h3>
+              <div className="flex flex-col items-start gap-2 text-ink-muted">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("scan");
+                    setTimeout(() => {
+                      document
+                        .getElementById("scanner-studio")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }, 60);
+                  }}
+                  className="transition-colors hover:text-ink"
+                >
+                  Scanner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("scan");
+                    setTimeout(() => {
+                      document
+                        .getElementById("discover")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }, 60);
+                  }}
+                  className="transition-colors hover:text-ink"
+                >
+                  Discover
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTryCoverMode}
+                  className="transition-colors hover:text-ink"
+                >
+                  Cover AI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("library")}
+                  className="transition-colors hover:text-ink"
+                >
+                  My Shelf ({clientBooks.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Developer Column */}
+            <div className="flex flex-col gap-2.5 text-[13px] lg:col-span-4">
+              <h3 className="text-[11px] font-semibold tracking-wider text-ink uppercase">
+                Developer
+              </h3>
+              <p className="font-medium text-ink">Boga Rakesh</p>
+              <div className="flex flex-col items-start gap-2 text-ink-muted">
+                <a
+                  href="mailto:rakeshboga0722@gmail.com"
+                  className="break-all transition-colors hover:text-ink"
+                >
+                  rakeshboga0722@gmail.com
+                </a>
+                <a
+                  href="https://github.com/Raky2007"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-ink"
+                >
+                  github.com/Raky2007
+                </a>
+                <a
+                  href="https://www.linkedin.com/in/boga-rakesh-2007au"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-ink"
+                >
+                  linkedin.com/in/boga-rakesh-2007au
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-outline pt-6 text-[12px] text-ink-muted sm:flex-row">
+            <p>© {new Date().getFullYear()} BscanK · Built by Boga Rakesh</p>
+            <p>Local-first · Your shelf stays on your device</p>
+          </div>
+        </div>
+      </footer>
 
       {/* Mobile Floating Thumb Dock */}
       <nav
@@ -657,7 +828,7 @@ export default function HomePage() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-lg md:bottom-6"
+          className="anim-fade-up fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-xs font-medium text-white shadow-lg md:bottom-6"
         >
           {toast}
         </div>

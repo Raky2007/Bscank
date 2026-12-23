@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Bscank — Scan ISBN & Quick Summary",
+  title: "BscanK — Scan ISBN & Quick Summary",
   description:
     "Scan any book's ISBN barcode or front cover to instantly fetch metadata and a 3-bullet AI summary, saved locally in your browser.",
 };

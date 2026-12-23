@@ -26,7 +26,7 @@ interface ScannerViewProps {
   externalError?: string | null;
 }
 
-const MAX_COVER_WIDTH = 1024;
+const MAX_COVER_WIDTH = 800;
 
 function resizeImageToJpeg(
   source: HTMLVideoElement | HTMLImageElement,
@@ -46,7 +46,7 @@ function resizeImageToJpeg(
     throw new Error("Could not initialize canvas context.");
   }
   ctx.drawImage(source, 0, 0, width, height);
-  return canvas.toDataURL("image/jpeg", 0.8);
+  return canvas.toDataURL("image/jpeg", 0.75);
 }
 
 async function fileToResizedJpeg(file: File): Promise<string> {
@@ -394,11 +394,11 @@ export function ScannerView({
           }`}
         />
 
-        {/* Subtle mobile scan sweep line */}
-        {!cameraActive && !cameraStarting && (
-          <div
+        {/* Active-only scan sweep line */}
+        {(cameraActive || isLoading || decodingImage) && (
+          <span
             aria-hidden="true"
-            className="animate-scan-sweep pointer-events-none absolute top-10 right-6 left-6 h-px bg-gradient-to-r from-transparent via-terracotta/70 to-transparent md:hidden"
+            className="anim-scan-line pointer-events-none absolute inset-x-8 top-6 z-10 h-[2px] rounded-full bg-gradient-to-r from-transparent via-terracotta to-transparent"
           />
         )}
 
@@ -429,30 +429,35 @@ export function ScannerView({
               </div>
             ) : (
               <>
-                <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-full bg-terracotta-tint text-terracotta shadow-[0_6px_18px_-6px_rgba(217,93,57,0.22)]">
-                  {cameraError ? (
-                    <CameraOff className="h-5 w-5" aria-hidden="true" />
-                  ) : isCover ? (
-                    <BookOpen className="h-5 w-5" aria-hidden="true" />
-                  ) : (
-                    <Camera className="h-5 w-5" aria-hidden="true" />
-                  )}
-                </div>
+                <div
+                  key={mode}
+                  className="anim-fade-up flex flex-col items-center"
+                >
+                  <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-full bg-terracotta-tint text-terracotta shadow-[0_6px_18px_-6px_rgba(217,93,57,0.22)]">
+                    {cameraError ? (
+                      <CameraOff className="h-5 w-5" aria-hidden="true" />
+                    ) : isCover ? (
+                      <BookOpen className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <Camera className="h-5 w-5" aria-hidden="true" />
+                    )}
+                  </div>
 
-                <h2 className="text-[17px] font-semibold tracking-tight text-ink">
-                  {cameraError
-                    ? "Camera unavailable"
-                    : isCover
-                      ? "Snap the front cover"
-                      : "Align the ISBN barcode"}
-                </h2>
-                <p className="mt-1 max-w-[260px] text-[12px] leading-relaxed text-ink-muted">
-                  {cameraError
-                    ? cameraError
-                    : isCover
-                      ? "Ideal for older or worn editions with no visible barcode."
-                      : "Point at the back barcode or upload a photo below."}
-                </p>
+                  <h2 className="text-[17px] font-semibold tracking-tight text-ink">
+                    {cameraError
+                      ? "Camera unavailable"
+                      : isCover
+                        ? "Snap the front cover"
+                        : "Align the ISBN barcode"}
+                  </h2>
+                  <p className="mt-1 max-w-[260px] text-[12px] leading-relaxed text-ink-muted">
+                    {cameraError
+                      ? cameraError
+                      : isCover
+                        ? "Ideal for older or worn editions with no visible barcode."
+                        : "Point at the back barcode or upload a photo below."}
+                  </p>
+                </div>
               </>
             )}
           </div>
@@ -488,7 +493,7 @@ export function ScannerView({
           type="button"
           onClick={startCamera}
           disabled={isLoading || decodingImage || cameraActive}
-          className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-terracotta-deep px-6 text-[14px] font-medium text-white shadow-[0_10px_24px_-6px_rgba(192,72,37,0.28)] transition hover:opacity-95 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep disabled:opacity-50"
+          className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-terracotta-deep px-6 text-[14px] font-medium text-white shadow-[0_10px_24px_-6px_rgba(192,72,37,0.28)] hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep disabled:opacity-50"
         >
           <Camera className="h-[18px] w-[18px]" aria-hidden="true" />
           <span>

@@ -3,12 +3,87 @@ import { lookupBookByIsbn, lookupBookByQuery } from "@/lib/books-api";
 import { normalizeIsbn } from "@/lib/isbn";
 import type { BookMetadata } from "@/types/book";
 
-interface IdentifyResult {
-  title?: string;
-  author?: string;
-  publisher?: string;
-  isbn?: string;
-  confidence?: "high" | "medium" | "low";
+interface CompactIdentifyResult {
+  t?: string;
+  a?: string;
+  i?: string;
+  ok?: boolean;
+}
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> };
+  }>;
+  usageMetadata?: unknown;
+}
+
+async function callGeminiCover(
+  apiKey: string,
+  cleanBase64: string,
+  mimeType: string,
+  mediaResolution: "MEDIA_RESOLUTION_LOW" | "MEDIA_RESOLUTION_MEDIUM"
+): Promise<{ parsed: CompactIdentifyResult | null; status: number }> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: cleanBase64,
+                },
+              },
+              {
+                text: "Extract book title, author, and ISBN if visible. Leave unknown fields empty.",
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          mediaResolution,
+          thinkingConfig: { thinkingLevel: "MINIMAL" },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              t: { type: "STRING", description: "Title" },
+              a: { type: "STRING", description: "Author" },
+              i: { type: "STRING", description: "ISBN digits if visible" },
+              ok: {
+                type: "BOOLEAN",
+                description: "True if cover text is clearly readable",
+              },
+            },
+            required: ["t", "a", "i", "ok"],
+          },
+          maxOutputTokens: 120,
+        },
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    return { parsed: null, status: response.status };
+  }
+
+  const data = (await response.json()) as GeminiResponse;
+  if (process.env.NODE_ENV !== "production") {
+    console.log("[identify-cover]", mediaResolution, data.usageMetadata);
+  }
+
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  try {
+    return { parsed: JSON.parse(rawText) as CompactIdentifyResult, status: 200 };
+  } catch {
+    return { parsed: null, status: 422 };
+  }
 }
 
 export async function POST(req: Request) {
@@ -34,77 +109,41 @@ export async function POST(req: Request) {
       );
     }
 
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, "");
-
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: `Identify the book on this front cover photo (even if it is an older or worn edition with no barcode).
-Return ONLY valid JSON with no markdown fences:
-{
-  "title": "Exact book title",
-  "author": "Author name(s) or empty string",
-  "publisher": "Publisher if visible or empty string",
-  "isbn": "ISBN if visible or empty string",
-  "confidence": "high" | "medium" | "low"
-}`,
-                },
-                {
-                  inline_data: {
-                    mime_type: mimeType,
-                    data: cleanBase64,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 256,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
+    const cleanBase64 = imageBase64.replace(
+      /^data:image\/[a-zA-Z+]+;base64,/,
+      ""
     );
 
-    if (!response.ok) {
+    // Start at LOW resolution (~280 tokens); retry once at MEDIUM only if unreadable.
+    let result = await callGeminiCover(
+      apiKey,
+      cleanBase64,
+      mimeType,
+      "MEDIA_RESOLUTION_LOW"
+    );
+
+    if (result.status === 200 && result.parsed && result.parsed.ok === false) {
+      const retry = await callGeminiCover(
+        apiKey,
+        cleanBase64,
+        mimeType,
+        "MEDIA_RESOLUTION_MEDIUM"
+      );
+      if (retry.status === 200 && retry.parsed) {
+        result = retry;
+      }
+    }
+
+    if (result.status !== 200 && !result.parsed) {
       return NextResponse.json(
         { error: "Cover recognition service returned an error. Please try again." },
-        { status: 502 }
+        { status: result.status === 422 ? 422 : 502 }
       );
     }
 
-    const data = (await response.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
-      return NextResponse.json(
-        {
-          error:
-            "Could not clearly read the book cover. Try a brighter, straight-on photo.",
-        },
-        { status: 422 }
-      );
-    }
-
-    const identified = JSON.parse(jsonMatch[0]) as IdentifyResult;
-    const title = identified.title?.trim() ?? "";
-    const author = identified.author?.trim() ?? "";
+    const title = result.parsed?.t?.trim() ?? "";
+    const author = result.parsed?.a?.trim() ?? "";
+    const rawIsbn = result.parsed?.i?.trim() ?? "";
 
     if (!title) {
       return NextResponse.json(
@@ -117,8 +156,8 @@ Return ONLY valid JSON with no markdown fences:
     }
 
     let book: BookMetadata | null = null;
-    if (identified.isbn) {
-      const normalized = normalizeIsbn(identified.isbn);
+    if (rawIsbn) {
+      const normalized = normalizeIsbn(rawIsbn);
       if (normalized) {
         const res = await lookupBookByIsbn(normalized.isbn13);
         book = res.book;
@@ -138,12 +177,19 @@ Return ONLY valid JSON with no markdown fences:
         isbn13: fallbackId,
         title,
         authors: author ? [author] : [],
-        publisher: identified.publisher?.trim() || undefined,
         source: "manual",
       };
     }
 
-    return NextResponse.json({ identified, book });
+    return NextResponse.json({
+      identified: {
+        title,
+        author,
+        isbn: rawIsbn,
+        confidence: result.parsed?.ok ? "high" : "low",
+      },
+      book,
+    });
   } catch (err) {
     console.error("Cover identification failed:", err);
     return NextResponse.json(

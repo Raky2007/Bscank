@@ -252,12 +252,13 @@ export function LibraryView({
         </p>
       ) : viewMode === "grid" ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {filtered.map((book) => (
+          {filtered.map((book, index) => (
             <button
               key={book.isbn13}
               type="button"
               onClick={() => onSelectBook(book)}
-              className="group flex flex-col rounded-card border border-outline bg-surface-elevated p-3 text-left shadow-[0_8px_24px_-8px_rgba(20,20,20,0.05)] transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep"
+              style={{ animationDelay: `${Math.min(index, 3) * 40}ms` }}
+              className="book-lift pressable anim-fade-up group flex flex-col rounded-card border border-outline bg-surface-elevated p-3 text-left shadow-[0_8px_24px_-8px_rgba(20,20,20,0.05)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta-deep"
             >
               <div className="relative mb-2 aspect-[2/3] w-full overflow-hidden rounded-cover bg-surface-subtle">
                 {book.coverUrl ? (

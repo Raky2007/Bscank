@@ -28,6 +28,13 @@
   --font-serif: "Newsreader", Georgia, Cambria, serif;
 }
 
+:root {
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --dur-press: 120ms;
+  --dur-enter: 240ms;
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -41,23 +48,122 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Micro-animations */
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-@keyframes scanSweep {
-  0%, 100% { transform: translateY(0); opacity: 0.15; }
-  50% { transform: translateY(140px); opacity: 0.65; }
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0.6;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scan-sweep {
+  0% { transform: translateY(0%); opacity: 0; }
+  12%, 88% { opacity: 0.75; }
+  100% { transform: translateY(220px); opacity: 0; }
+}
+
+@keyframes warm-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Reusable editorial utility classes */
+.anim-fade-up,
 .animate-fade-up {
-  animation: fadeUp 0.5s cubic-bezier(0.2, 0, 0, 1) both;
+  animation: fade-up var(--dur-enter) var(--ease-enter) both;
 }
 
-.animate-scan-sweep {
-  animation: scanSweep 3.2s ease-in-out infinite;
+.anim-fade-up-1 {
+  animation: fade-up 0.36s var(--ease-enter) 0.08s both;
+}
+
+.anim-fade-up-2 {
+  animation: fade-up 0.36s var(--ease-enter) 0.14s both;
+}
+
+.anim-backdrop {
+  animation: backdrop-in 180ms ease-out both;
+}
+
+.anim-result-panel {
+  animation: sheet-up 260ms var(--ease-enter) both;
+}
+
+@media (min-width: 640px) {
+  .anim-result-panel {
+    animation: modal-pop var(--dur-enter) var(--ease-enter) both;
+  }
+}
+
+.anim-scan-line {
+  animation: scan-sweep 2.4s ease-in-out infinite;
+}
+
+.anim-shimmer {
+  background: linear-gradient(90deg, #f3f1ec 25%, #faf9f6 50%, #f3f1ec 75%);
+  background-size: 200% 100%;
+  animation: warm-shimmer 1.4s linear infinite;
+}
+
+/* Pointer cursor on interactive controls (Tailwind v4 resets button cursor to default) */
+button:not(:disabled),
+a[href],
+[role="button"] {
+  cursor: pointer;
+}
+
+/* Tactile press feedback for buttons & pills */
+.pressable {
+  transition:
+    transform var(--dur-press) ease-out,
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    opacity 150ms ease-out;
+}
+
+.pressable:active {
+  transform: scale(0.97);
+}
+
+/* Gentle hover lift for book cards (desktop pointers only) */
+@media (hover: hover) {
+  .book-lift {
+    transition: transform 180ms var(--ease-enter), box-shadow 180ms var(--ease-enter);
+  }
+  .book-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 30px -10px rgba(20, 20, 20, 0.1);
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -92,4 +198,13 @@ body {
 #bookscanner-reader__dashboard_section,
 #bookscanner-reader__header_message {
   display: none !important;
+}
+
+/* Accessibility: honor OS reduced-motion setting */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

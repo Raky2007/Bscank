@@ -69,10 +69,11 @@ export function RecommendationsShelf({
       </div>
 
       <div className="grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-4">
-        {filtered.map((book) => (
+        {filtered.map((book, index) => (
           <div
             key={book.isbn}
-            className="group flex flex-col rounded-card border border-outline bg-surface-elevated p-3 shadow-[0_8px_24px_-8px_rgba(20,20,20,0.05)] transition-transform hover:-translate-y-0.5 sm:p-4"
+            style={{ animationDelay: `${Math.min(index, 3) * 40}ms` }}
+            className="book-lift pressable anim-fade-up group flex flex-col rounded-card border border-outline bg-surface-elevated p-3 shadow-[0_8px_24px_-8px_rgba(20,20,20,0.05)] sm:p-4"
           >
             <button
               type="button"
