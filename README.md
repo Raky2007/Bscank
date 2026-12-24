@@ -3,7 +3,7 @@
 > **Every book on your shelf, understood in seconds.**
 > A minimal, mobile-first editorial web app that scans **ISBN barcodes**—or snaps the **front cover of older books without a barcode**—to deliver instant metadata, a 3-bullet AI summary, reader vibes, and India/Global store links.
 
-**Link - ** (https://bscank.vercel.app/)
+**Link - ** https://bscank.vercel.app/
 
 Built with **Next.js (App Router)**, **Tailwind CSS v4**, **Gemini Vision**, and a **local-first caching architecture** that keeps user data private on-device and minimizes API token spend.
 
